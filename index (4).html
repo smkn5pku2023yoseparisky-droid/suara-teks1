@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suara &amp; Teks</title>
+<style>
+  :root{color-scheme:light;--bg:#eaf2f1;--card:#fff;--ink:#12343b;--muted:#53696d;--line:#bfd2d1;--main:#0f6e6a;--rec:#c73e4a}
+  @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1f23;--card:#172d32;--ink:#e6f1f0;--muted:#9db6b7;--line:#31525a;--main:#22807b;--rec:#d4535e}}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+  main{max-width:720px;margin:auto}
+  h1{margin:0 0 16px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px}
+  h2{font-size:1.15rem;margin:0 0 12px}
+  textarea,select,input[type=password],input[type=url]{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+  textarea{min-height:140px;resize:vertical;margin-top:12px}
+  .baris{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  button{font:inherit;cursor:pointer;border:1px solid var(--main);background:transparent;color:var(--ink);border-radius:8px;padding:8px 14px}
+  button.utama{background:var(--main);color:#fff}
+  button.rekam{background:var(--rec);border-color:var(--rec);color:#fff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  label{display:block;margin-top:12px;color:var(--muted)}
+  input[type=range]{width:100%;accent-color:var(--main)}
+  #status{position:fixed;left:16px;right:16px;bottom:16px;z-index:9;margin:0 auto;max-width:720px;padding:10px 14px;border-radius:8px;background:var(--ink);color:var(--bg)}
+  #status:empty{display:none}
+  li{margin-bottom:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+  small{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Suara &amp; Teks</h1>
+  <p id="status" role="status"></p>
+
+  <section>
+    <h2>Suara ke teks</h2>
+    <select id="bahasa" aria-label="Bahasa rekaman">
+      <option value="id-ID">Bahasa Indonesia</option>
+      <option value="en-US">English (US)</option>
+      <option value="ms-MY">Bahasa Melayu</option>
+      <option value="ar-SA">العربية</option>
+      <option value="ja-JP">日本語</option>
+    </select>
+    <textarea id="hasil" placeholder="Tekan Mulai rekam, lalu bicara." aria-label="Hasil teks"></textarea>
+    <small id="sementara"></small>
+    <div class="baris">
+      <button id="btnRekam" class="utama">Mulai rekam</button>
+      <button id="btnSalin">Salin</button>
+      <button id="btnUnduh">Unduh .txt</button>
+      <button data-simpan="hasil" data-jenis="Suara ke teks">Simpan</button>
+      <button id="btnKirim">Bacakan teks ini</button>
+      <button id="btnHapus">Hapus</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Teks ke suara</h2>
+    <textarea id="teks" placeholder="Ketik teks yang ingin dibacakan." aria-label="Teks yang dibacakan"></textarea>
+    <label for="suara">Pilihan suara</label>
+    <select id="suara"></select>
+    <label for="kecepatan">Kecepatan</label>
+    <input type="range" id="kecepatan" min="0.5" max="2" step="0.1" value="1">
+    <label for="nada">Nada</label>
+    <input type="range" id="nada" min="0" max="2" step="0.1" value="1">
+    <div class="baris">
+      <button id="btnPutar" class="utama">Putar</button>
+      <button id="btnJeda">Jeda / lanjut</button>
+      <button id="btnStop">Berhenti</button>
+      <button data-simpan="teks" data-jenis="Teks ke suara">Simpan</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>10 riwayat terakhir</h2>
+    <input type="url" id="url" placeholder="Tempel URL Apps Script (berakhiran /exec)" aria-label="URL Apps Script">
+    <input type="password" id="kunci" style="margin-top:8px" placeholder="Kunci akses" aria-label="Kunci akses">
+    <div class="baris"><button id="btnMuat">Muat riwayat</button></div>
+    <ul id="riwayat"><li>Belum ada riwayat.</li></ul>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const info = pesan => $('status').textContent = pesan;
+
+/* ===== Suara ke teks ===== */
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, merekam = false, pantau;
+
+if (!Recognition) {
+  $('btnRekam').disabled = true;
+  info('Browser ini belum mendukung pengenalan suara. Gunakan Google Chrome.');
+} else {
+  rec = new Recognition();
+  rec.continuous = true;
+  rec.interimResults = true;
+
+  rec.onstart = () => { clearTimeout(pantau); info('Mendengarkan, silakan bicara...'); };
+
+  rec.onresult = e => {
+    let sementara = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) {
+        const lama = $('hasil').value;
+        $('hasil').value = lama + (lama && !/\s$/.test(lama) ? ' ' : '') + t.trim();
+      } else sementara += t;
+    }
+    $('sementara').textContent = sementara;
+  };
+
+  rec.onerror = e => {
+    if (e.error === 'no-speech') return;
+    clearTimeout(pantau);
+    merekam = false;
+    info(e.error === 'not-allowed' || e.error === 'service-not-allowed'
+      ? 'Mikrofon diblokir (' + e.error + '). Izinkan di pengaturan browser. Jika tetap gagal di Apps Script, pastikan halaman dibuka lewat alamat HTTPS.'
+      : 'Rekaman berhenti: ' + e.error);
+  };
+
+  // Chrome berhenti sendiri setelah hening, jadi dinyalakan lagi
+  rec.onend = () => {
+    $('sementara').textContent = '';
+    if (merekam) return rec.start();
+    tombolRekam();
+  };
+}
+
+function tombolRekam() {
+  $('btnRekam').textContent = merekam ? 'Berhenti rekam' : 'Mulai rekam';
+  $('btnRekam').className = merekam ? 'rekam' : 'utama';
+}
+
+$('btnRekam').onclick = () => {
+  if (merekam) { clearTimeout(pantau); merekam = false; rec.stop(); info('Rekaman dihentikan.'); }
+  else {
+    speechSynthesis.cancel();
+    rec.lang = $('bahasa').value;
+    try {
+      info('Menyalakan mikrofon...');
+      rec.start();
+      merekam = true;
+      pantau = setTimeout(() => info('Mikrofon tidak merespons. Cek izin mikrofon dan gunakan Google Chrome.'), 8000);
+    }
+    catch (err) { info('Tunggu sebentar, lalu coba lagi.'); }
+  }
+  tombolRekam();
+};
+
+$('btnSalin').onclick = () => {
+  $('hasil').select();
+  const ok = document.execCommand('copy');
+  info(ok ? 'Teks disalin.' : 'Gagal menyalin, salin secara manual.');
+};
+
+$('btnUnduh').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([$('hasil').value], {type: 'text/plain'}));
+  a.download = 'transkrip.txt';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$('btnHapus').onclick = () => $('hasil').value = '';
+$('btnKirim').onclick = () => { $('teks').value = $('hasil').value; $('btnPutar').click(); };
+
+/* ===== Teks ke suara ===== */
+let daftarSuara = [];
+
+function muatSuara() {
+  daftarSuara = speechSynthesis.getVoices();
+  $('suara').innerHTML = '';
+  daftarSuara.forEach((v, i) => {
+    const indo = v.lang.replace('_', '-').startsWith('id');
+    $('suara').add(new Option(v.name + ' (' + v.lang + ')', i, indo, indo));
+  });
+}
+muatSuara();
+speechSynthesis.onvoiceschanged = muatSuara;
+
+$('btnPutar').onclick = () => {
+  const teks = $('teks').value.trim();
+  if (!teks) return info('Ketik teksnya dulu.');
+  speechSynthesis.cancel();
+  // Dipotong per kalimat (maks. 180 karakter) agar teks panjang tidak terputus
+  const potongan = teks.match(/[\s\S]{1,180}(?=[.!?\s]|$)|[\s\S]{1,180}/g);
+  potongan.forEach(p => {
+    const u = new SpeechSynthesisUtterance(p);
+    const v = daftarSuara[$('suara').value];
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'id-ID';
+    u.rate = +$('kecepatan').value;
+    u.pitch = +$('nada').value;
+    speechSynthesis.speak(u);
+  });
+};
+$('btnJeda').onclick = () => speechSynthesis.paused ? speechSynthesis.resume() : speechSynthesis.pause();
+$('btnStop').onclick = () => speechSynthesis.cancel();
+
+/* ===== Riwayat (Google Sheets) ===== */
+function tampilkan(data) {
+  if (!data.length) return;
+  $('riwayat').innerHTML = '';
+  data.forEach(d => {
+    const li = document.createElement('li');
+    const ket = document.createElement('small');
+    ket.textContent = d.waktu + ', ' + d.jenis;
+    li.append(ket, document.createElement('br'), d.teks);
+    $('riwayat').append(li);
+  });
+}
+
+try {
+  $('url').value = localStorage.getItem('url') || '';
+  $('kunci').value = localStorage.getItem('kunci') || '';
+} catch (e) {}
+
+// Content-Type text/plain agar browser tidak mengirim preflight CORS
+async function api(isi) {
+  const kunci = $('kunci').value;
+  const url = $('url').value.trim();
+  if (!url.startsWith('https://script.google.com/') || !url.endsWith('/exec'))
+    throw new Error('Isi URL Apps Script yang berakhiran /exec di bagian riwayat.');
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'text/plain;charset=utf-8'},
+    body: JSON.stringify({...isi, kunci})
+  });
+  const hasil = await res.json();
+  if (hasil.error) throw new Error(hasil.error);
+  try { localStorage.setItem('url', url); localStorage.setItem('kunci', kunci); } catch (e) {}
+  tampilkan(hasil.data);
+}
+
+document.querySelectorAll('[data-simpan]').forEach(btn => btn.onclick = () => {
+  info('Menyimpan...');
+  api({aksi: 'simpan', jenis: btn.dataset.jenis, teks: $(btn.dataset.simpan).value})
+    .then(() => info('Tersimpan.'))
+    .catch(err => info('Gagal: ' + err.message));
+});
+
+$('btnMuat').onclick = () => {
+  info('Memuat...');
+  api({aksi: 'muat'}).then(() => info('Riwayat dimuat.')).catch(err => info('Gagal: ' + err.message));
+};
+</script>
+</body>
+</html>
